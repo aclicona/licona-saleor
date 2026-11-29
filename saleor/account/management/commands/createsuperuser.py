@@ -99,15 +99,17 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         # B-2662 (fork): the container entrypoint runs this on every start of several
         # services, so an existing user (also one created concurrently) is not an error.
-        if not options["skip_if_exists"] or options["interactive"]:
+        if not options["skip_if_exists"]:
             return self._create_superuser(*args, **options)
+        if options["interactive"]:
+            raise CommandError("--skip-if-exists requires --noinput.")
 
         database = options["database"]
         email = options[User.USERNAME_FIELD] or os.environ.get(
             "DJANGO_SUPERUSER_" + User.USERNAME_FIELD.upper()
         )
         if self._user_exists(email, database):
-            return self._write_skipped()
+            return self._write_skipped(email, database)
         if not os.environ.get("DJANGO_SUPERUSER_PASSWORD"):
             raise CommandError(
                 "DJANGO_SUPERUSER_PASSWORD must be set to create the superuser."
@@ -118,16 +120,27 @@ class Command(BaseCommand):
         except (CommandError, IntegrityError, SystemExit):
             if not self._user_exists(email, database):
                 raise
-            self._write_skipped()
+            self._write_skipped(email, database)
+
+    def _users_with_email(self, email, database):
+        users = User._default_manager.db_manager(database)
+        return users.filter(email__iexact=email.strip())
 
     def _user_exists(self, email, database):
         if not email:
             return False
-        users = User._default_manager.db_manager(database)
-        return users.filter(email__iexact=email.strip()).exists()
+        return self._users_with_email(email, database).exists()
 
-    def _write_skipped(self):
-        self.stdout.write("Superuser creation skipped: the user already exists.")
+    def _write_skipped(self, email, database):
+        # Queried now, so a superuser just committed by another service is seen as such.
+        users = self._users_with_email(email, database)
+        if users.filter(is_superuser=True).exists():
+            self.stdout.write("Superuser creation skipped: the user already exists.")
+            return
+        self.stderr.write(
+            "Superuser creation skipped: a user with that email exists but is not a "
+            "superuser; not modified."
+        )
 
     def _create_superuser(self, *args, **options):
         username = options[User.USERNAME_FIELD]

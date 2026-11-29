@@ -46,7 +46,9 @@ El entrypoint ejecuta `createsuperuser --noinput --skip-if-exists`, que lee las 
 
 - Usuario inexistente: se crea. Existente (email sin distinguir mayúsculas): no se toca contraseña ni permisos
   (tampoco se asciende a superusuario), mensaje y exit 0; no exige `DJANGO_SUPERUSER_PASSWORD`. Lo mismo si
-  otro servicio lo crea a la vez.
+  otro servicio lo crea a la vez. Si ese usuario no es superusuario, el mensaje va por stderr y lo dice, sin el
+  email: `Superuser creation skipped: a user with that email exists but is not a superuser; not modified.`
+- `--skip-if-exists` sin `--noinput` es un `CommandError`.
 - Hay que crearlo y falta el email o la contraseña: exit distinto de 0 y el servicio no arranca (antes tampoco
   arrancaba). Nunca se crea desde aquí un superusuario sin contraseña.
 - Sin la opción, el comando se comporta como antes.

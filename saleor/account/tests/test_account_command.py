@@ -62,9 +62,14 @@ SUPERUSER_ENV = {
     "DJANGO_SUPERUSER_PASSWORD": "fake'\"`echo x`; password",
 }
 COMMAND_PATH = "saleor.account.management.commands.createsuperuser"
+SKIPPED_EXISTING = "Superuser creation skipped: the user already exists."
+SKIPPED_NOT_SUPERUSER = (
+    "Superuser creation skipped: a user with that email exists but is not a "
+    "superuser; not modified."
+)
 
 
-def _bootstrap_superuser():
+def _run_bootstrap_superuser():
     out, err = StringIO(), StringIO()
     call_command(
         "createsuperuser",
@@ -73,7 +78,11 @@ def _bootstrap_superuser():
         stdout=out,
         stderr=err,
     )
-    return out.getvalue() + err.getvalue()
+    return out.getvalue(), err.getvalue()
+
+
+def _bootstrap_superuser():
+    return "".join(_run_bootstrap_superuser())
 
 
 @mock.patch.dict(os.environ, SUPERUSER_ENV)
@@ -111,7 +120,7 @@ def test_createsuperuser_skip_if_exists_does_not_touch_existing_user(db, email):
     assert not user.is_staff
     assert not user.is_superuser
     assert not user.groups.exists()
-    assert "already exists" in output
+    assert SKIPPED_NOT_SUPERUSER in output
     assert email not in output
 
 
@@ -125,7 +134,7 @@ def test_createsuperuser_skip_if_exists_existing_user_without_password_env(db):
         output = _bootstrap_superuser()
 
     # then
-    assert "already exists" in output
+    assert SKIPPED_NOT_SUPERUSER in output
 
 
 @pytest.mark.parametrize(
@@ -162,37 +171,88 @@ def test_createsuperuser_skip_if_exists_missing_variables(db, env, missing):
     assert not User.objects.exists()
 
 
-def _create_twice(**user_data):
-    User.objects.create(email=user_data["email"])
+@pytest.mark.parametrize(
+    ("is_superuser", "expected_out", "expected_err"),
+    [
+        (True, SKIPPED_EXISTING, ""),
+        (False, "", SKIPPED_NOT_SUPERUSER),
+    ],
+)
+def test_createsuperuser_skip_if_exists_reports_existing_user(
+    db, is_superuser, expected_out, expected_err
+):
+    # given
+    User.objects.create(email="boot@example.com", is_superuser=is_superuser)
+
+    # when
+    with mock.patch.dict(os.environ, SUPERUSER_ENV):
+        out, err = _run_bootstrap_superuser()
+
+    # then
+    assert out.strip() == expected_out
+    assert err.strip() == expected_err
+    assert User.objects.get().is_superuser is is_superuser
+
+
+def _insert_duplicate(**user_data):
     User.objects.create(email=user_data["email"])
 
 
 @pytest.mark.parametrize(
-    "target",
+    ("is_superuser", "expected_out", "expected_err"),
     [
-        # the other service committed before the username validation
-        "Command._validate_username",
-        # ... or between the lookup and the insert (IntegrityError)
-        "dangerously_get_or_create_superuser",
+        (True, SKIPPED_EXISTING, ""),
+        (False, "", SKIPPED_NOT_SUPERUSER),
     ],
 )
+@pytest.mark.parametrize(
+    "mocks",
+    [
+        # the other service committed before the username validation
+        {},
+        # ... between the validation and the lookup that precedes the insert
+        {"Command._validate_username": {"return_value": None}},
+        # ... between that lookup and the insert (IntegrityError)
+        {
+            "Command._validate_username": {"return_value": None},
+            "dangerously_get_or_create_superuser": {"side_effect": _insert_duplicate},
+        },
+    ],
+    ids=["validation", "lookup", "insert"],
+)
 @mock.patch.dict(os.environ, SUPERUSER_ENV)
-def test_createsuperuser_skip_if_exists_survives_concurrent_creation(db, target):
-    # given: another service creates the user after the first existence check
-    side_effect = {
-        "Command._validate_username": lambda *args: "Error: That email is taken.",
-        "dangerously_get_or_create_superuser": _create_twice,
-    }[target]
+def test_createsuperuser_skip_if_exists_survives_concurrent_creation(
+    db, mocks, is_superuser, expected_out, expected_err
+):
+    # given: another service created the user after the first existence check
+    User.objects.create(email="boot@example.com", is_superuser=is_superuser)
+    patches = [
+        mock.patch(f"{COMMAND_PATH}.{target}", **kwargs)
+        for target, kwargs in mocks.items()
+    ]
+    first_check_misses = mock.patch(
+        f"{COMMAND_PATH}.Command._user_exists", side_effect=[False, True]
+    )
 
-    with (
-        mock.patch(f"{COMMAND_PATH}.{target}", side_effect=side_effect),
-        mock.patch(f"{COMMAND_PATH}.Command._user_exists", side_effect=[False, True]),
-    ):
-        # when
-        output = _bootstrap_superuser()
+    # when
+    for patch in [*patches, first_check_misses]:
+        patch.start()
+    try:
+        out, err = _run_bootstrap_superuser()
+    finally:
+        mock.patch.stopall()
 
-    # then: no error and the connection is still usable
-    assert "already exists" in output
+    # then: no error, the right report and the connection is still usable
+    assert out.strip() == expected_out
+    assert err.strip().endswith(expected_err)
+    assert ("not a superuser" in err) is not is_superuser
+    assert User.objects.get().is_superuser is is_superuser
+
+
+def test_createsuperuser_skip_if_exists_requires_noinput(db):
+    with pytest.raises(CommandError, match="--skip-if-exists requires --noinput"):
+        call_command("createsuperuser", skip_if_exists=True, interactive=True)
+
     assert not User.objects.exists()
 
 
