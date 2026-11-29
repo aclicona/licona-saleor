@@ -41,9 +41,30 @@ verifica "3 NO invoca migrate (SKIP_MIGRATIONS ausente)" "$(! grep -q migrate "$
 corre SKIP_MIGRATIONS=false
 verifica "4 NO invoca migrate (SKIP_MIGRATIONS=false)" "$(! grep -q migrate "$T/llamadas"; echo $?)"
 
+# B-2662: el superusuario se crea con el comando de gestión, que lee las variables del
+# entorno; ningún valor viaja como código ni como argumento, ni se imprime.
 corre CREATE_SUPERUSER=true DJANGO_SUPERUSER_EMAIL=a@b.c DJANGO_SUPERUSER_PASSWORD=x
-verifica "5 CREATE_SUPERUSER=true sigue usando manage.py shell, sin migrate" \
-  "$(grep -q 'manage.py shell' "$T/llamadas" && ! grep -q migrate "$T/llamadas"; echo $?)"
+verifica "5 CREATE_SUPERUSER=true llama a createsuperuser idempotente, sin migrate" \
+  "$(grep -qx 'python manage.py createsuperuser --noinput --skip-if-exists' "$T/llamadas" && ! grep -q migrate "$T/llamadas"; echo $?)"
+
+MALO_EMAIL="x'@b.c'); print('INYECTADO'); ('\$(touch $T/pwned-email)"
+MALO_CLAVE="clave-ficticia'\"\`touch $T/pwned-clave\`\$(touch $T/pwned-clave2)"
+corre CREATE_SUPERUSER=true DJANGO_SUPERUSER_EMAIL="$MALO_EMAIL" DJANGO_SUPERUSER_PASSWORD="$MALO_CLAVE"
+verifica "6 valores con comillas y \$() no rompen el arranque" \
+  "$([ "$COD" -eq 0 ] && printf '%s' "$SALIDA" | grep -q '^ejecutado$'; echo $?)"
+verifica "7 los valores no llegan a los argumentos (ni como código)" \
+  "$(! grep -qE 'INYECTADO|clave-ficticia|pwned' "$T/llamadas"; echo $?)"
+verifica "8 los valores no se ejecutan ni se imprimen" \
+  "$([ -z "$(ls "$T" | grep pwned)" ] && ! printf '%s' "$SALIDA" | grep -qE 'INYECTADO|clave-ficticia'; echo $?)"
+
+corre CREATE_SUPERUSER=false
+verifica "9 sin CREATE_SUPERUSER=true no se llama a manage.py" "$(! grep -q 'manage.py' "$T/llamadas"; echo $?)"
+
+# Si el comando falla, el entrypoint falla (set -e) y no arranca el proceso.
+printf '#!/bin/sh\nexit 1\n' >"$T/bin/python"
+corre CREATE_SUPERUSER=true
+verifica "10 si createsuperuser falla, no se ejecuta el proceso" \
+  "$([ "$COD" -ne 0 ] && ! printf '%s' "$SALIDA" | grep -q '^ejecutado$'; echo $?)"
 
 if [ "$FALLOS" -ne 0 ]; then
   echo "$FALLOS caso(s) fallaron."

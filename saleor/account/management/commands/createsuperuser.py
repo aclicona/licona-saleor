@@ -11,7 +11,7 @@ import sys
 from django.contrib.auth.password_validation import validate_password
 from django.core import exceptions
 from django.core.management.base import BaseCommand, CommandError
-from django.db import DEFAULT_DB_ALIAS
+from django.db import DEFAULT_DB_ALIAS, IntegrityError, transaction
 from django.utils.text import capfirst
 
 from ...models import User
@@ -57,6 +57,16 @@ class Command(BaseCommand):
             default=DEFAULT_DB_ALIAS,
             help='Specifies the database to use. Default is "default".',
         )
+        # B-2662 (fork)
+        parser.add_argument(
+            "--skip-if-exists",
+            action="store_true",
+            help=(
+                "With --noinput, exit successfully without changes if a user with "
+                "that email already exists. Creating one then requires "
+                "DJANGO_SUPERUSER_PASSWORD."
+            ),
+        )
         for field_name in User.REQUIRED_FIELDS:
             field = User._meta.get_field(field_name)
             if field.many_to_many:
@@ -87,6 +97,39 @@ class Command(BaseCommand):
         return super().execute(*args, **options)
 
     def handle(self, *args, **options):
+        # B-2662 (fork): the container entrypoint runs this on every start of several
+        # services, so an existing user (also one created concurrently) is not an error.
+        if not options["skip_if_exists"] or options["interactive"]:
+            return self._create_superuser(*args, **options)
+
+        database = options["database"]
+        email = options[User.USERNAME_FIELD] or os.environ.get(
+            "DJANGO_SUPERUSER_" + User.USERNAME_FIELD.upper()
+        )
+        if self._user_exists(email, database):
+            return self._write_skipped()
+        if not os.environ.get("DJANGO_SUPERUSER_PASSWORD"):
+            raise CommandError(
+                "DJANGO_SUPERUSER_PASSWORD must be set to create the superuser."
+            )
+        try:
+            with transaction.atomic(using=database):
+                self._create_superuser(*args, **options)
+        except (CommandError, IntegrityError, SystemExit):
+            if not self._user_exists(email, database):
+                raise
+            self._write_skipped()
+
+    def _user_exists(self, email, database):
+        if not email:
+            return False
+        users = User._default_manager.db_manager(database)
+        return users.filter(email__iexact=email.strip()).exists()
+
+    def _write_skipped(self):
+        self.stdout.write("Superuser creation skipped: the user already exists.")
+
+    def _create_superuser(self, *args, **options):
         username = options[User.USERNAME_FIELD]
         database = options["database"]
         user_data = {}

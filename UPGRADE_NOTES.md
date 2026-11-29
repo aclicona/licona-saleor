@@ -33,6 +33,29 @@ Cambios de comportamiento heredados:
 
 ---
 
+## B-2662 — el entrypoint crea el superusuario con `createsuperuser` (2026-11-29)
+
+**Problema:** con `CREATE_SUPERUSER=true`, `scripts/railway-entrypoint.sh` llamaba a
+`User.objects.create_superuser` (no existe en `UserManager`: `AttributeError` y arranque caído si el usuario no
+existía) e interpolaba `DJANGO_SUPERUSER_EMAIL` y `DJANGO_SUPERUSER_PASSWORD` dentro del código Python
+(ejecución de código o error de sintaxis según el valor).
+
+**Cambio divergente de upstream** en `saleor/account/management/commands/createsuperuser.py` (marcado
+`# B-2662`): opción `--skip-if-exists`; el cuerpo original de `handle` pasa sin cambios a `_create_superuser`.
+El entrypoint ejecuta `createsuperuser --noinput --skip-if-exists`, que lee las dos variables del entorno.
+
+- Usuario inexistente: se crea. Existente (email sin distinguir mayúsculas): no se toca contraseña ni permisos
+  (tampoco se asciende a superusuario), mensaje y exit 0; no exige `DJANGO_SUPERUSER_PASSWORD`. Lo mismo si
+  otro servicio lo crea a la vez.
+- Hay que crearlo y falta el email o la contraseña: exit distinto de 0 y el servicio no arranca (antes tampoco
+  arrancaba). Nunca se crea desde aquí un superusuario sin contraseña.
+- Sin la opción, el comando se comporta como antes.
+- Tests: `saleor/account/tests/test_account_command.py` y `scripts/tests/test_railway_entrypoint.sh`.
+
+**Al actualizar upstream:** si upstream cambia `handle`, aplicar el cambio dentro de `_create_superuser`.
+
+---
+
 ## B-2661 — la imagen de producción se construye sin el grupo `dev` (2026-11-29)
 
 **Cambio divergente de upstream** (la línea viene de `4fa88efe7c`, «Replace poetry with uv»). Upstream instala en la

@@ -8,17 +8,11 @@ sh "${WAIT_FOR_DB:-/app/scripts/wait-for-db.sh}"
 # saleor-api (`python manage.py migrate --noinput`); worker y beat esperan con
 # scripts/wait-for-migrations.sh. Ver UPGRADE_NOTES.md (2026-10-05).
 
-# Crear superusuario si no existe (solo en primer deploy)
+# Crear superusuario si no existe (CREATE_SUPERUSER=true). Corre en cada arranque.
+# El comando lee DJANGO_SUPERUSER_EMAIL y DJANGO_SUPERUSER_PASSWORD del entorno: nunca
+# interpolar esos valores en código ni pasarlos como argumentos (B-2662).
 if [ "$CREATE_SUPERUSER" = "true" ]; then
-  python manage.py shell -c "
-from django.contrib.auth import get_user_model
-User = get_user_model()
-if not User.objects.filter(email='$DJANGO_SUPERUSER_EMAIL').exists():
-    User.objects.create_superuser('$DJANGO_SUPERUSER_EMAIL', '$DJANGO_SUPERUSER_PASSWORD')
-    print('Superuser created.')
-else:
-    print('Superuser already exists.')
-"
+  python manage.py createsuperuser --noinput --skip-if-exists
 fi
 
 # Iniciar el proceso según el rol del servicio
