@@ -44,6 +44,7 @@ dependencies = [
   "measurement>=3.2.2,<4",
   "micawber>=0.5.5,<0.6",
   "oauthlib~=4.0",
+  "openpyxl>=3.1.5,<4",
   "petl==1.7.17",
   "phonenumberslite>=9.0.7,<10",
   "pillow>=13.0.0,<14",
@@ -111,7 +112,6 @@ dev = [
   "fakeredis~=2.26",
   "freezegun>=1,<2",
   "mypy-extensions>=1.1.0,<2",
-  "openpyxl>=3.1.5,<4",
   "pre-commit~=4.0",
   "pytest>=8.3.2,<9",
   "pytest-asyncio>=1.0.0,<2",
@@ -229,6 +229,7 @@ extend_exclude = [ "conftest\\.py", ".*/conftest\\.py", ".*/tests/.*" ]
   "azure-storage-blob",
   "azure-storage-common",
   "django-redis",
+  "openpyxl", # petl lo importa al exportar a XLSX (saleor/csv)
   "psycopg",
   "pyxb",
   "opentelemetry-instrumentation-botocore",

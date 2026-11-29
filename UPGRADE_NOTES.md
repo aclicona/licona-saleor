@@ -33,6 +33,32 @@ Cambios de comportamiento heredados:
 
 ---
 
+## B-2661 — la imagen de producción se construye sin el grupo `dev` (2026-11-29)
+
+**Cambio divergente de upstream** (la línea viene de `4fa88efe7c`, «Replace poetry with uv»). Upstream instala en la
+imagen también el grupo `dev` (pytest, mypy, ruff, ipython, memray...).
+
+- `Dockerfile`: `uv sync --locked --no-install-project --no-editable --no-dev`.
+- `pyproject.toml`: `openpyxl` pasa del grupo `dev` a `dependencies`. La exportación XLSX (`saleor/csv/utils/export.py`,
+  `petl` `toxlsx`/`appendxlsx`) lo importa en ejecución y ningún import a nivel de módulo lo delata.
+- `uv.lock`: solo cambia `openpyxl` de grupo (ninguna versión).
+  `deptry` lo ignora en `DEP002` (nada del código lo importa por nombre).
+- `createsuperuser`, `populatedb` y `random_data` importaban desde `saleor.account.tests.fixtures`, cuyo
+  `__init__` importa `pytest`: sin el grupo `dev` los dos comandos fallaban con `ModuleNotFoundError`. Las tres
+  funciones (`get_or_create_default_customer_type`, `dangerously_create_test_user`,
+  `dangerously_get_or_create_superuser`) pasan sin cambios a `saleor/account/superuser.py`; las fixtures las
+  importan de ahí.
+- `ENABLE_DJANGO_EXTENSIONS=True` deja de funcionar en la imagen: `django-extensions` es del grupo `dev` y Django no
+  arrancaría (`ModuleNotFoundError`). No debe estar definida en los servicios desplegados.
+- Candado: `scripts/tests/test_dockerfile_sin_dev.sh`.
+
+**Al actualizar upstream:** si upstream cambia esas funciones en `account/tests/fixtures/`, llevar el cambio a
+`account/superuser.py`; ningún código fuera de tests debe importar de un paquete `tests` que cargue `pytest`.
+Si el merge toca el `uv sync` del Dockerfile, conservar `--no-dev`; si upstream añade una
+dependencia que el código usa en ejecución solo en el grupo `dev`, pasarla a `dependencies`.
+
+---
+
 ## B-2611 — topes por usuario, destinatario y global en `requestEmailChange` (2026-11-27)
 
 **Cambio divergente de upstream.** `requestEmailChange` envía correo a la dirección `newEmail` que se pida. Upstream no
