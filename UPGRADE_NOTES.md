@@ -33,6 +33,23 @@ Cambios de comportamiento heredados:
 
 ---
 
+## B-2716 — el tope global de `accountRegister` deja un log (2026-11-30)
+
+**Cambio sobre B-2607** (módulo propio del fork; upstream no tiene este freno). Superado
+`ACCOUNT_REGISTER_GLOBAL_LIMIT`, los registros de todos se rechazaban sin dejar rastro.
+
+- **Arreglo:** `check_account_register_throttling` en `saleor/account/throttling_email_requests.py` escribe un
+  `logger.error` (mismo nivel que los otros topes globales), sin IP, correo ni otro dato del solicitante.
+- **Una línea por ventana:** solo la escribe el rechazo que cruza el umbral (`contador == límite + 1`). La mutación es
+  anónima y registrar cada intento permitiría inundar los logs; los topes globales de `requestPasswordReset` y
+  `requestEmailChange` sí escriben en cada rechazo y no cambian. No indica cuántos intentos se rechazaron después. Si
+  el límite se baja a media ventana por debajo de lo ya contado, esa ventana no deja línea.
+- **Sin cambios de comportamiento** del freno: mismos contadores, orden y respuesta. Sin settings, migraciones ni
+  cambios en `schema.graphql`.
+- **Tests:** `saleor/account/tests/test_throttling_email_requests.py`.
+
+---
+
 ## B-2662 — el entrypoint crea el superusuario con `createsuperuser` (2026-11-29)
 
 **Problema:** con `CREATE_SUPERUSER=true`, `scripts/railway-entrypoint.sh` llamaba a

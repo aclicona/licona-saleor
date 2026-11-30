@@ -35,10 +35,20 @@ def check_account_register_throttling(request) -> None:
         request, ACCOUNT_REGISTER_SCOPE, settings.ACCOUNT_REGISTER_NETWORK_LIMIT
     )
     # checked after the network one, so rejected networks do not consume it
-    if _is_over_limit(
+    limit = settings.ACCOUNT_REGISTER_GLOBAL_LIMIT
+    if limit == 0:
+        return
+    count = _increment_in_window(
         get_cache_key_global(ACCOUNT_REGISTER_SCOPE),
-        settings.ACCOUNT_REGISTER_GLOBAL_LIMIT,
-    ):
+        settings.ACCOUNT_EMAIL_THROTTLE_WINDOW,
+    )
+    if count > limit:
+        # B-2716: the mutation is anonymous, so only the first rejection of each window
+        # is logged: logging every one would let anyone flood the logs
+        if count == limit + 1:
+            logger.error(
+                "Account registration global limit exceeded, new accounts are rejected."
+            )
         raise _too_many_requests_error()
 
 
