@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from functools import partial
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import pytest
 from django.core.cache import cache
@@ -159,6 +159,52 @@ def test_network_rejection_does_not_consume_global(rf, settings, throttling_cach
         _assert_delayed(check_account_register_throttling, _request(rf, IP))
 
     assert throttling_cache.get("account_register:count:global") == 1
+
+
+@patch("saleor.account.throttling_email_requests.logger")
+def test_register_global_limit_is_logged_once_per_window(
+    mocked_logger, rf, settings, throttling_cache
+):
+    settings.ACCOUNT_REGISTER_NETWORK_LIMIT = 10
+    settings.ACCOUNT_REGISTER_GLOBAL_LIMIT = 2
+    email = "applicant@example.com"
+    request = rf.post("/graphql/", {"email": email}, HTTP_X_FORWARDED_FOR=IP)
+    expected_log = call.error(
+        "Account registration global limit exceeded, new accounts are rejected."
+    )
+
+    with freeze_time(NOW) as frozen_time:
+        check_account_register_throttling(request)
+        check_account_register_throttling(request)
+        assert mocked_logger.mock_calls == []
+
+        _assert_delayed(check_account_register_throttling, request)
+        _assert_delayed(check_account_register_throttling, request)
+        # the whole call is compared: nothing about the requester is logged
+        assert mocked_logger.mock_calls == [expected_log]
+        assert IP not in str(mocked_logger.mock_calls)
+        assert email not in str(mocked_logger.mock_calls)
+
+        # a new window logs its first rejection again
+        frozen_time.tick(datetime.timedelta(seconds=WINDOW + 1))
+        check_account_register_throttling(request)
+        check_account_register_throttling(request)
+        _assert_delayed(check_account_register_throttling, request)
+
+    assert mocked_logger.mock_calls == [expected_log, expected_log]
+
+
+@patch("saleor.account.throttling_email_requests.logger")
+def test_register_network_rejection_is_not_logged(
+    mocked_logger, rf, settings, throttling_cache
+):
+    settings.ACCOUNT_REGISTER_NETWORK_LIMIT = 1
+    settings.ACCOUNT_REGISTER_GLOBAL_LIMIT = 10
+    check_account_register_throttling(_request(rf, IP))
+
+    _assert_delayed(check_account_register_throttling, _request(rf, IP))
+
+    assert mocked_logger.mock_calls == []
 
 
 @patch("saleor.account.throttling_email_requests.cache")
