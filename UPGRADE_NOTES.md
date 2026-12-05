@@ -13,9 +13,9 @@ Antes de cada actualización de upstream, revisar esta lista para detectar confl
 - **Qué:** `ci-fork.yml` (jobs «Puerta rapida» y «Suite completa») pasa de `library/postgres:15-alpine` a
   `library/postgres:18-alpine`. Producción (licona-store) corre `postgres-ssl:18`; la CI validaba migraciones,
   `makemigrations --check` y la suite contra la 15, así que un cambio de comportamiento 15→18 no se veía hasta el deploy.
-- **Fuera de este cambio:** `sync-upstream.yml` (también en 15) no se toca sin el ok de Andrés (regla de «Integrar un
-  parche de Saleor»); `.devcontainer` sigue en 15 (upstream). La BD local de desarrollo sigue en Homebrew
-  `postgresql@16` (repo raíz): divergencia conocida, ver B-2918.
+- **B-2920 (ok de Andrés, 2026-12-05):** `sync-upstream.yml` (servicio Postgres de la puerta rápida) también pasa a
+  `library/postgres:18-alpine`, y la BD local de desarrollo pasó de Homebrew `postgresql@16` a `postgresql@18`
+  (mismo puerto 5434, `pg_upgrade`). `.devcontainer` sigue en 15 (upstream, sin uso en este proyecto).
 - **Al sincronizar upstream:** si un merge de upstream reescribe la imagen de `ci-fork.yml`, conservar la 18.
 
 ## B-2591 — sync upstream 3.23.48..3.23.50 en un solo merge del tag 3.23.50 (2026-11-27)
