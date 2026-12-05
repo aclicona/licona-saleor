@@ -103,7 +103,7 @@ jobs:
     services:
       # `manage.py makemigrations --check` necesita una base alcanzable.
       postgres:
-        image: library/postgres:15-alpine
+        image: library/postgres:18-alpine
         env:
           POSTGRES_PASSWORD: saleor
           POSTGRES_USER: saleor
@@ -265,7 +265,7 @@ jobs:
 
     services:
       postgres:
-        image: library/postgres:15-alpine
+        image: library/postgres:18-alpine
         env:
           POSTGRES_PASSWORD: saleor
           POSTGRES_USER: saleor
