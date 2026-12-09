@@ -8,6 +8,22 @@ Antes de cada actualización de upstream, revisar esta lista para detectar confl
 
 ---
 
+## B-2875 — se retiran los `railway*.json` y su test (B-2691 2/2) (2026-12-09)
+
+- **Qué:** se borran `railway.json`, `railway.saleor-api.json`, `railway.saleor-worker.json`,
+  `railway.saleor-beat.json` y `scripts/tests/test_railway_config.sh`. Railway deja de leer config-as-code (corte
+  2026-12-01) y la configuración de los tres servicios vive en el panel y en la receta de licona-store
+  (`plantilla.toml` del repo raíz, `plantilla_railway.py`: `verde · plan sin cambios`, con la lista de esperados vacía).
+- **Qué daba solo el archivo y ya está en la receta (B-2691):** `restartPolicyMaxRetries=3` en api/worker/beat y el
+  builder DOCKERFILE (`/Dockerfile`) en beat, que el panel declaraba RAILPACK y el `/railway.json` raíz imponía.
+- **Efecto en la CI:** ninguno que haya que mantener. El bucle «Tests de los guiones» de `ci-fork.yml` recorre
+  `scripts/tests/test_*.sh`, así que el test borrado simplemente deja de correr; ningún workflow ni guion referencia
+  los JSON (grep exhaustivo). Los `.sh` restantes no los leen.
+- **Al sincronizar upstream:** estos archivos no existen en upstream; no hay nada que conservar. Si `docs/` o
+  `UPGRADE_NOTES.md` más abajo los mencionan, es historia de cuando existían.
+- **Al desplegar:** el siguiente deployment de api/worker/beat ya no debe mostrar `configFile=/railway.json`; el
+  build de beat dice `load build definition from Dockerfile` y `serviceManifest.deploy.restartPolicyMaxRetries` = 3.
+
 ## B-2918 — la CI del fork prueba con Postgres 18, la versión de producción (2026-12-05)
 
 - **Qué:** `ci-fork.yml` (jobs «Puerta rapida» y «Suite completa») pasa de `library/postgres:15-alpine` a
