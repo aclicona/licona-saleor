@@ -8,6 +8,50 @@ Antes de cada actualización de upstream, revisar esta lista para detectar confl
 
 ---
 
+## B-3269 — sync upstream 3.23.50..3.23.54 en un solo merge del tag 3.23.54 (2026-12-16)
+
+Se integra `3.23.54` sobre `stable/3.23` (que estaba en 3.23.50, commit `5afd5a4c1`); los parches intermedios quedan
+incluidos en la historia del tag. **Trae dos migraciones** (con ok de Andrés en B-3269).
+
+Conflictos y resolución:
+- `pyproject.toml` (bloque de `dependencies`): se toma `oauthlib>=4.0.1` de upstream y se conserva `openpyxl` del fork
+  (B-2661). El resto se fusionó solo; siguen `python-dotenv`, `pytest-timeout`, el `ignore` de deptry y el
+  `extend-exclude` de ruff.
+- `uv.lock`: `scripts/resolve-uv-lock.sh 3.23.54`. Frente al tag solo añade las deps propias del fork.
+- `saleor/settings.py` y `saleor/checkout/tests/test_order_from_checkout.py` (también tocados por el fork) se
+  fusionaron solos.
+
+Migraciones (app `product`, sin migraciones propias del fork en conflicto):
+- `0216_productmedia_external_reference`: columna `external_reference varchar(250) NULL`, sin default. No reescribe la
+  tabla ni toca datos; bloqueo exclusivo instantáneo.
+- `0217_productmedia_external_reference_unique_constraint` (`atomic = False`): índice único
+  `CREATE UNIQUE INDEX CONCURRENTLY` y `ADD CONSTRAINT ... USING INDEX`. No bloquea escrituras mientras indexa.
+- Las dos son reversibles. Si `0217` se interrumpe puede quedar un índice inválido y el reintento falla con
+  «already exists»: `DROP INDEX CONCURRENTLY IF EXISTS productmedia_external_reference_key;` y repetir `migrate`
+  (si la restricción ya existe, el índice no está inválido y no se toca).
+
+Rollback:
+- Completo (recomendado), **con la imagen nueva todavía desplegada** (la anterior no conoce `0216`/`0217`):
+  1. `python manage.py migrate product 0215_productvariantchannellisting_is_available_for_purchase` (borra las
+     referencias externas de media que se hayan guardado).
+  2. `sh scripts/check-migrations.sh` en ese mismo contenedor debe dar exit 1 (pendientes `0216`/`0217`).
+  3. Redesplegar el deployment anterior de `saleor-api`, `saleor-worker` y `saleor-beat`.
+- Solo código: redesplegar **solo** `saleor-api` (su `migrate` ignora las migraciones que no conoce). **No**
+  redesplegar `saleor-worker` ni `saleor-beat` sin el paso 1: su pre-deploy `wait-for-migrations.sh` recibe exit 3
+  («base por delante del código») de `check-migrations.sh`, reintenta 600 s y el deploy falla.
+
+Cambios de comportamiento heredados:
+- `orjson` sale y entra `meteorjson`; las peticiones y respuestas GraphQL usan `json` de la biblioteca estándar salvo
+  que se definan `JSON_ENCODER`/`JSON_DECODER=meteorjson` (settings nuevos, no hay que definirlos).
+- `schema.graphql` crece: `externalReference` como alternativa a `id` en muchas mutaciones (los `ID!` pasan a `ID`),
+  `ProductMedia.externalReference` y `metadata`/`privateMetadata` en varios inputs. El storefront vendoriza el esquema.
+- El subtotal sin descuento de un pedido recalculado por plugins ahora incluye el impuesto de cada línea.
+- `handle_promotion_toggle` deja de fallar por timeout; búsqueda con barra invertida ya no revienta; correcciones en
+  federación de apps y en los loaders de `assignedAttribute`.
+- Django 5.2.20, cryptography 51, authlib 1.9.10, pyjwt 2.15.1, oauthlib 4.0.1. Sin cambios en workflows ni Dockerfile.
+
+---
+
 ## B-2875 — se retiran los `railway*.json` y su test (B-2691 2/2) (2026-12-09)
 
 - **Qué:** se borran `railway.json`, `railway.saleor-api.json`, `railway.saleor-worker.json`,
