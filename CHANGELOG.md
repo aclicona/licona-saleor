@@ -60,6 +60,9 @@ permissions.
 - Added `promoCodeDetails` field to `CheckoutError`, `OrderError` and `OrderCreateFromCheckoutError`, explaining why a voucher or gift card code was rejected. It returns a `PromoCodeRejectionReason` (e.g. `EXPIRED`, `USAGE_LIMIT_REACHED`, `MIN_SPENT_NOT_REACHED`, `NO_ELIGIBLE_PRODUCTS`) plus `minSpent` / `minCheckoutItemsQuantity` where relevant. It is reported by `checkoutAddPromoCode`, `checkoutComplete`, `orderCreateFromCheckout`, `draftOrderCreate`, `draftOrderUpdate`, `draftOrderComplete` and `Order.errors`.
 - Added `externalReference` support to `Voucher`. Vouchers can now be created with an external reference, looked up using `voucher(externalReference: ...)`, and updated or deleted by external reference instead of ID. The reference can also be changed or cleared through `voucherUpdate`.
 - Added `externalReference` filter to `products(where: ...)`. Supports `eq` and `oneOf`, allowing products to be fetched in batch by their external references.
+- Added `externalReference` filter to `attributes(where: ...)`. Supports `eq` and `oneOf`, allowing attributes to be fetched in batch by their external references.
+- `updateMetadata`, `updatePrivateMetadata`, `deleteMetadata` and `deletePrivateMetadata` now accept `externalReference` together with `type` (`ExternalReferenceTypeEnum`) as an alternative to `id`. Supported types: `Attribute`, `Category`, `Collection`, `Order`, `Product`, `ProductVariant`, `Promotion`, `Voucher` and `Warehouse`. The `id` argument is no longer required.
+- `stockBulkUpdate` results now echo `variantExternalReference` and `warehouseExternalReference` from the corresponding input row, including rows that failed, so results can be matched with the input.
 - Added per-channel availability toggle for product variants that preserves pricing:
   - New `ProductVariantChannelListing.isAvailableForPurchase` field (staff/app only).
   - New `productVariantChannelListingAvailabilityUpdate` mutation to toggle it without resending prices.
@@ -68,6 +71,14 @@ permissions.
   - Existing listings and newly created ones default to `true`, so behaviour is unchanged unless the flag is set.
 - Added `sizeRounding` argument to thumbnail fields: `User.avatar`, `Product.thumbnail`, `ProductMedia.url`, `ProductImage.url`, `OrderLine.thumbnail`, `Category.backgroundImage`, `Collection.backgroundImage`, `AppBrandLogo.default` and `AppManifestBrandLogo.default`. Thumbnails are generated only in the available sizes (32, 64, 128, 256, 512, 1024, 2048, 4096); a requested `size` outside that list is matched to one of them. `NEAREST` (default) keeps the current behavior and returns the closest size, which may be smaller than requested (e.g. `1500` returns `1024`). `UP` returns the smallest available size not smaller than requested (e.g. `1500` returns `2048`), so the image does not look blurry when displayed at the requested size.
 - Added `externalReference` filter to `productVariants(where: ...)`. Supports `eq` and `oneOf`, allowing product variants to be fetched in batch by their external references.
+- Added `externalReference` support to `ProductMedia`. Product media can now be created with an external reference, and updated or deleted by external reference instead of ID. The reference can also be changed or cleared through `productMediaUpdate`.
+- Mutations that so far identified their target object only by ID now also accept its external reference. Exactly one identifier must be given; the ID arguments are no longer required.
+  - Channel listings: `productChannelListingUpdate`, `productVariantChannelListingUpdate`, `productVariantChannelListingAvailabilityUpdate`, `collectionChannelListingUpdate` and `voucherChannelListingUpdate` accept `externalReference`.
+  - Stocks: `productVariantStocksCreate`, `productVariantStocksUpdate` and `productVariantStocksDelete` accept `variantExternalReference`.
+  - Translations: `productTranslate`, `productVariantTranslate`, `categoryTranslate`, `collectionTranslate`, `voucherTranslate`, `promotionTranslate`, `attributeTranslate` and `attributeValueTranslate` accept `externalReference`.
+  - Discounts: `voucherCataloguesAdd` and `voucherCataloguesRemove` accept `externalReference`; `promotionRuleCreate` accepts `promotionExternalReference` in its input.
+  - Collections: `collectionAddProducts`, `collectionRemoveProducts` and `collectionReorderProducts` accept `collectionExternalReference`.
+  - Errors for an invalid or unknown ID keep their current `field`: `voucherId` in `voucherCataloguesAdd` / `voucherCataloguesRemove` and `id` in `productVariantStocksCreate` / `productVariantStocksUpdate` / `productVariantStocksDelete`. Errors for an external reference are reported on the external reference argument (e.g. `externalReference`, `variantExternalReference`).
 
 ### Webhooks
 
@@ -143,6 +154,7 @@ Validation is now performed on the frontend (Dashboard). This change increases v
 - Fixed requests authenticated with an OIDC access token saving `is_staff = false` on the customer's row and triggering a `CUSTOMER_UPDATED` webhook on every call, even when nothing changed. Under bursts of authenticated traffic those writes could stall the database. - #19962 by @stmpn
 - Fixed OIDC requests sent at the same time each writing `last_login` and triggering a `CUSTOMER_UPDATED` webhook; only the first one writes it now. Also fixed the 15-minute `last_login` refresh check ignoring whole days, so a user who last logged in 1 day and 10 minutes ago looked like they logged in 10 minutes ago. - #19965 by @stmpn
 - Fixed OIDC requests that read a user right after their staff status changed saving `is_staff` again and triggering another user webhook; only the first one saves it now. Also fixed opaque access tokens triggering a `CUSTOMER_UPDATED` webhook on every request from a staff user with no staff rule. - #19967 by @stmpn
+- Fixed the `handle_promotion_toggle` Celery task failing with a statement timeout when many promotions, or promotions with broad catalogue predicates, start or end at the same time. The task ran a query collecting the ids of all products covered by the promotions, which it never used. Because the task failed before marking the promotions as notified, every scheduled run retried the same promotions, so `PROMOTION_STARTED`, `PROMOTION_ENDED` and `SALE_TOGGLE` webhooks were not sent and the promotion rules were not marked for discounted price recalculation.
 
 ### Direct warehouse-channel stock availability
 
