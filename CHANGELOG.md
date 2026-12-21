@@ -80,6 +80,11 @@ permissions.
   - Collections: `collectionAddProducts`, `collectionRemoveProducts` and `collectionReorderProducts` accept `collectionExternalReference`.
   - Errors for an invalid or unknown ID keep their current `field`: `voucherId` in `voucherCataloguesAdd` / `voucherCataloguesRemove` and `id` in `productVariantStocksCreate` / `productVariantStocksUpdate` / `productVariantStocksDelete`. Errors for an external reference are reported on the external reference argument (e.g. `externalReference`, `variantExternalReference`).
 - Added `metadata` and `privateMetadata` to `WarehouseCreateInput`, `WarehouseUpdateInput`, `AttributeCreateInput`, `AttributeUpdateInput`, `PromotionCreateInput`, `PromotionUpdateInput` and `VoucherInput`, so warehouses, attributes, promotions and vouchers can get metadata in the same create/update call (including `attributeBulkCreate` and `attributeBulkUpdate`). Given keys are added or overwritten; other existing keys are kept.
+- Product inputs and catalogue mutations can now reference categories, collections and products by external reference instead of ID:
+  - `productCreate`, `productUpdate` and `productBulkCreate` accept `categoryExternalReference` and `collectionExternalReferences`. Each replaces its ID counterpart (`category`, `collections`), so passing both returns an `INVALID` error.
+  - `categoryCreate` accepts `parentExternalReference` instead of `parent`.
+  - `collectionAddProducts` and `collectionRemoveProducts` accept `productExternalReferences` instead of `products`; exactly one of them must be given, and `products` is no longer required.
+  - Unknown references return a `NOT_FOUND` error on the external reference field, one per missing reference.
 
 ### Webhooks
 
@@ -139,6 +144,8 @@ Validation is now performed on the frontend (Dashboard). This change increases v
 - Fixed automatic checkout completion tasks being published to SQS without a `MessageGroupId`.
 - Fixed Celery tasks losing their SQS `MessageGroupId` when retried. Retried webhook deliveries are now published with the group ID they were first published with.
 - Fixed password reset links expiring within minutes for anyone with an active session. The token hash included `last_login`, which is updated on every token refresh, so a Dashboard tab refreshing in the background invalidated the link that had just been emailed. A successful reset still invalidates the link, because the password hash remains part of the token.
+- Dropped database indexes that were maintained on every write but never used by queries: the trigram index on `Order.search_document`, the trigram index on the user's full name, the trigram index on warehouse address fields (`warehouse_address_search_gin`), and the indexes on `CheckoutDelivery.external_shipping_method_id` and `CheckoutDelivery.built_in_shipping_method_id`.
+- Every HTTP request is now traced in a `HTTP <method>` span opened by the outermost ASGI middleware, with the request method, path and response status code as attributes. The span continues the trace context sent with the request, and the `/graphql/` span becomes its child. Work done before or outside of the GraphQL view, such as other middlewares and the thumbnail view, is now part of the request trace instead of starting a separate trace for every database query, cache call or S3 call. The span is marked as an error for 5xx responses. Paths listed in the new `TELEMETRY_UNTRACED_PATHS` environment variable, a comma-separated list that defaults to `/health/`, get no span.
 
 #### Search improvements
 
